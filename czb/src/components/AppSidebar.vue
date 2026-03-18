@@ -195,7 +195,7 @@ export default {
     }
 
     const isLoggedIn = computed(() => {
-      return !!localStorage.getItem('user-token')
+      return !!localStorage.getItem('token')
     })
 
     // 只在登录后且不在登录页显示侧边栏

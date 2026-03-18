@@ -27,24 +27,27 @@ export default createStore({
                 // 保存用户信息到 store
                 commit('SET_USER_INFO', userInfo)
 
-                // 保存 token 到 localStorage
-                localStorage.setItem('user-token', 'demo-token-' + Date.now())
+                // 注意：登录时 token 已在 Login.vue 中保存，这里不再重复保存
+                // 但为了兼容，如果 login action 也需要保存，可在此保存
+                // 实际登录页已保存 token，这里只保存用户信息到 localStorage
                 localStorage.setItem('user-info', JSON.stringify(userInfo))
 
-                console.log('Token 已保存到 localStorage')
+                console.log('用户信息已保存到 localStorage')
                 resolve(userInfo)
             })
         },
         logout({ commit }) {
             commit('CLEAR_USER_INFO')
-            localStorage.removeItem('user-token')
+            localStorage.removeItem('token')      // 统一使用 token
             localStorage.removeItem('user-info')
             console.log('退出登录完成')
         }
     },
     getters: {
         isLoggedIn: state => {
-            const status = state.user.isLoggedIn || !!localStorage.getItem('user-token')
+            // 同时检查 store 状态和 localStorage 中的 token
+            const hasToken = !!localStorage.getItem('token')
+            const status = state.user.isLoggedIn || hasToken
             console.log('isLoggedIn getter:', status)
             return status
         },

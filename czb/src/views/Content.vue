@@ -114,9 +114,7 @@
                   </div>
                   <el-upload
                       class="upload-demo"
-                      action="/api/files/upload"
-                      :on-success="handleUploadSuccess"
-                      :on-error="handleUploadError"
+                      :http-request="handleCustomUpload"
                       :before-upload="beforeUpload"
                       :show-file-list="false"
                       drag
@@ -208,6 +206,8 @@ import { ref, reactive, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useStore } from 'vuex'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { learningAPI, prescriptionAPI, uploadAPI } from '@/api'
+import { collectionAPI} from '@/api/collection'
 
 export default {
   name: 'AncientContent',
@@ -221,113 +221,80 @@ export default {
     const userPrescriptions = ref([])
     const uploadedFiles = ref([])
 
+    // 加载状态
+    const loading = ref({
+      favorites: false,
+      history: false,
+      prescriptions: false,
+      uploads: false
+    })
+
     const isTeacher = computed(() => {
       return store.getters.userInfo?.role === 'teacher' || store.getters.userInfo?.role === '医师'
     })
 
     // 加载收藏列表
     const loadFavorites = async () => {
+      loading.value.favorites = true
       try {
-        // 模拟数据
-        favorites.value = [
-          {
-            id: 1,
-            name: '人参',
-            property: '甘、微苦，微温',
-            efficacy: '大补元气，复脉固脱，补脾益肺，生津养血，安神益智',
-            categoryName: '补虚药',
-            favoriteTime: '2024-01-15'
-          },
-          {
-            id: 2,
-            name: '黄芪',
-            property: '甘，温',
-            efficacy: '补气升阳，固表止汗，利水消肿，生津养血，行滞通痹',
-            categoryName: '补虚药',
-            favoriteTime: '2024-01-14'
-          },
-          {
-            id: 3,
-            name: '当归',
-            property: '甘、辛，温',
-            efficacy: '补血活血，调经止痛，润肠通便',
-            categoryName: '补血药',
-            favoriteTime: '2024-01-13'
-          }
-        ]
+        const res = await collectionAPI.getList()
+// 假设返回数组，每个元素包含 id, name, property, efficacy, category_name, created_at 等
+        favorites.value = res.map(item => ({
+          id: item.id,
+          name: item.name,
+          property: item.property || '',
+          efficacy: item.efficacy || '',
+          categoryName: item.category_name || '未分类',
+          favoriteTime: item.created_at || item.favorite_time
+        }))
       } catch (error) {
-        console.error('加载收藏失败:', error)
-        ElMessage.error('加载收藏失败')
+        ElMessage.error('加载收藏失败，请稍后重试')
+        console.error(error)
+      } finally {
+        loading.value.favorites = false
       }
     }
 
     // 加载学习记录
     const loadLearningHistory = async () => {
+      loading.value.history = true
       try {
-        learningHistory.value = [
-          {
-            id: 1,
-            title: '学习了人参的详细功效',
-            description: '深入了解人参的大补元气作用及其临床应用',
-            time: '2小时前',
-            contentType: 'medicine',
-            type: 'primary'
-          },
-          {
-            id: 2,
-            title: '查阅了四君子汤的配伍',
-            description: '研究四君子汤的君臣佐使关系和现代应用',
-            time: '1天前',
-            contentType: 'prescription',
-            type: 'success'
-          },
-          {
-            id: 3,
-            title: '完成了配伍分析测试',
-            description: '测试了黄芪与当归的配伍效果和注意事项',
-            time: '2天前',
-            contentType: 'analysis',
-            type: 'warning'
-          }
-        ]
+        const records = await learningAPI.getRecords()
+        learningHistory.value = records.map(record => ({
+          id: record.record_id,
+          title: record.topic,
+          description: `学习时长：${record.duration || '--'}分钟`,
+          time: record.created_at,
+          contentType: record.content_type || 'medicine', // 默认
+          type: getRecordType(record.content_type)        // 直接映射类型
+        }))
       } catch (error) {
-        console.error('加载学习记录失败:', error)
+        console.error('加载学习记录失败', error)
+        // 不弹错误，静默显示空数据
+        learningHistory.value = []
+      } finally {
+        loading.value.history = false
       }
     }
 
     // 加载用户处方
     const loadUserPrescriptions = async () => {
+      loading.value.prescriptions = true
       try {
-        userPrescriptions.value = [
-          {
-            id: 1,
-            name: '补气养血方',
-            mainDisease: '气血两虚证',
-            compatibilityScore: 92,
-            medicines: [
-              { id: 1, name: '人参' },
-              { id: 2, name: '黄芪' },
-              { id: 3, name: '当归' },
-              { id: 4, name: '熟地' }
-            ],
-            createdAt: '2024-01-15'
-          },
-          {
-            id: 2,
-            name: '清热解毒汤',
-            mainDisease: '热毒内盛证',
-            compatibilityScore: 85,
-            medicines: [
-              { id: 5, name: '金银花' },
-              { id: 6, name: '连翘' },
-              { id: 7, name: '黄芩' }
-            ],
-            createdAt: '2024-01-14'
-          }
-        ]
+        const data = await prescriptionAPI.getList()
+        userPrescriptions.value = data.map(p => ({
+          id: p.id,
+          name: p.name,
+          compatibilityScore: p.compatibility_score || p.score || 0,
+          mainDisease: p.main_disease || p.disease || '',
+          medicines: p.medicines || [],
+          createdAt: p.created_at || p.create_time
+        }))
       } catch (error) {
-        console.error('加载用户处方失败:', error)
         ElMessage.error('加载处方失败')
+        console.error(error)
+      } finally {
+        loading.value.prescriptions = false
       }
     }
 
@@ -341,7 +308,7 @@ export default {
       return typeMap[type] || '内容'
     }
 
-    // 获取记录类型
+    // 获取记录类型（用于时间轴）
     const getRecordType = (contentType) => {
       const typeMap = {
         medicine: 'success',
@@ -361,8 +328,8 @@ export default {
 
     // 查看收藏
     const viewFavorite = (item) => {
-      ElMessage.info(`查看收藏: ${item.name}`)
-      router.push('/knowledge')
+      // 根据收藏类型跳转到对应详情页，这里假设跳转到知识库并传递id
+      router.push({ path: '/knowledge', query: { id: item.id, type: item.categoryName } })
     }
 
     // 移除收藏
@@ -371,28 +338,31 @@ export default {
         await ElMessageBox.confirm(`确定要移除收藏 "${item.name}" 吗？`, '提示', {
           type: 'warning'
         })
+        await collectionAPI.remove(item.id)
         favorites.value = favorites.value.filter(fav => fav.id !== item.id)
         ElMessage.success('移除收藏成功')
       } catch (error) {
         if (error !== 'cancel') {
           ElMessage.error('移除收藏失败')
+          console.error(error)
         }
       }
     }
 
     // 查看历史记录
     const viewHistoryRecord = (record) => {
-      ElMessage.info(`查看记录: ${record.title}`)
+      // 根据记录类型跳转，例如药材详情
+      router.push({ path: '/knowledge', query: { id: record.id, type: record.contentType } })
     }
 
     // 查看处方
     const viewPrescription = (prescription) => {
-      ElMessage.info(`查看处方: ${prescription.name}`)
+      router.push({ path: '/simulation', query: { view: prescription.id } })
     }
 
     // 编辑处方
     const editPrescription = (prescription) => {
-      router.push(`/simulation?edit=${prescription.id}`)
+      router.push({ path: '/simulation', query: { edit: prescription.id } })
     }
 
     // 删除处方
@@ -401,16 +371,53 @@ export default {
         await ElMessageBox.confirm(`确定要删除处方 "${prescription.name}" 吗？`, '提示', {
           type: 'warning'
         })
+        await prescriptionAPI.delete(prescription.id)
         userPrescriptions.value = userPrescriptions.value.filter(p => p.id !== prescription.id)
         ElMessage.success('删除处方成功')
       } catch (error) {
         if (error !== 'cancel') {
           ElMessage.error('删除处方失败')
+          console.error(error)
         }
       }
     }
 
-    // 文件上传处理
+    // ---------- 文件上传 ----------
+    // 自定义上传方法（替代 action 直传，便于添加 token 等）
+    const handleCustomUpload = async (options) => {
+      const formData = new FormData()
+      formData.append('file', options.file)
+      try {
+        const res = await uploadAPI.uploadFile(formData)
+        ElMessage.success('上传成功')
+        loadUploadedFiles()  // 刷新文件列表
+        options.onSuccess(res)
+      } catch (error) {
+        ElMessage.error('上传失败')
+        options.onError(error)
+      }
+    }
+
+    const loadUploadedFiles = async () => {
+      if (!isTeacher.value) return
+      loading.value.uploads = true
+      try {
+        const res = await uploadAPI.getFiles()
+        uploadedFiles.value = res.map(file => ({
+          id: file.id,
+          name: file.original_name || file.name,
+          size: (file.size / 1024).toFixed(2) + ' KB',
+          date: file.upload_time || file.created_at,
+          url: file.url
+        }))
+      } catch (error) {
+        console.error('加载文件列表失败', error)
+        ElMessage.error('加载文件列表失败')
+      } finally {
+        loading.value.uploads = false
+      }
+    }
+
     const beforeUpload = (file) => {
       const isLt500K = file.size / 1024 < 500
       if (!isLt500K) {
@@ -420,16 +427,26 @@ export default {
       return true
     }
 
-    const handleUploadSuccess = (response) => {
-      ElMessage.success('上传成功')
-    }
-
-    const handleUploadError = () => {
-      ElMessage.error('上传失败')
-    }
-
-    const downloadFile = (file) => {
-      ElMessage.info(`下载文件: ${file.name}`)
+    const downloadFile = async (file) => {
+      try {
+        // 如果后端提供了直接下载链接
+        if (file.url) {
+          window.open(file.url, '_blank')
+        } else {
+          // 否则调用下载接口
+          const res = await uploadAPI.downloadFile(file.id)
+          // 创建 Blob 下载
+          const blob = new Blob([res.data])
+          const link = document.createElement('a')
+          link.href = URL.createObjectURL(blob)
+          link.download = file.name
+          link.click()
+          URL.revokeObjectURL(link.href)
+        }
+      } catch (error) {
+        ElMessage.error('下载失败')
+        console.error(error)
+      }
     }
 
     const deleteFile = async (file) => {
@@ -437,10 +454,13 @@ export default {
         await ElMessageBox.confirm(`确定要删除文件 "${file.name}" 吗？`, '提示', {
           type: 'warning'
         })
-        ElMessage.success('删除文件成功')
+        await uploadAPI.deleteFile(file.id)
+        uploadedFiles.value = uploadedFiles.value.filter(f => f.id !== file.id)
+        ElMessage.success('删除成功')
       } catch (error) {
         if (error !== 'cancel') {
-          ElMessage.error('删除文件失败')
+          ElMessage.error('删除失败')
+          console.error(error)
         }
       }
     }
@@ -455,10 +475,13 @@ export default {
     }
 
     const refreshData = () => {
-      ElMessage.success('数据已刷新')
       loadFavorites()
       loadLearningHistory()
       loadUserPrescriptions()
+      if (isTeacher.value) {
+        loadUploadedFiles()
+      }
+      ElMessage.success('数据已刷新')
     }
 
     // 初始化加载
@@ -468,6 +491,9 @@ export default {
         loadLearningHistory(),
         loadUserPrescriptions()
       ])
+      if (isTeacher.value) {
+        await loadUploadedFiles()
+      }
     })
 
     return {
@@ -476,6 +502,7 @@ export default {
       learningHistory,
       userPrescriptions,
       uploadedFiles,
+      loading,
       isTeacher,
       viewFavorite,
       removeFavorite,
@@ -484,8 +511,7 @@ export default {
       editPrescription,
       deletePrescription,
       beforeUpload,
-      handleUploadSuccess,
-      handleUploadError,
+      handleCustomUpload,  // 用于 el-upload 的 http-request
       downloadFile,
       deleteFile,
       goToKnowledge,

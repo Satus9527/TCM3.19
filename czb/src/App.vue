@@ -34,7 +34,7 @@
 
 <script>
 import { useStore } from 'vuex'
-import AppSidebar from '@/components/Layout/AppSidebar.vue'
+import AppSidebar from '@/components/AppSidebar.vue'
 import { ref, onMounted, onUnmounted, computed } from 'vue'
 
 export default {
@@ -62,7 +62,18 @@ export default {
       window.addEventListener('resize', checkScreenSize)
 
       console.log('App.vue mounted - 登录状态:', isLoggedIn.value)
+      const token = localStorage.getItem('token')
+      const userStr = localStorage.getItem('user-info')
+      if (token && userStr) {
+        try {
+          const user = JSON.parse(userStr)
+          store.commit('SET_USER_INFO', user)
+        } catch (e) {
+          console.error('恢复用户信息失败', e)
+        }
+      }
     })
+
 
     onUnmounted(() => {
       window.removeEventListener('resize', checkScreenSize)

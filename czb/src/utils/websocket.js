@@ -1,90 +1,105 @@
 class WebSocketService {
     constructor() {
-        this.socket = null;
-        this.reconnectAttempts = 0;
-        this.maxReconnectAttempts = 5;
-        this.reconnectInterval = 3000;
+        this.socket = null
+        this.reconnectAttempts = 0
+        this.maxReconnectAttempts = 5
+        this.reconnectInterval = 3000
+        this.messageHandlers = []    // 存储消息处理器
     }
 
-    async connect() {
+    // 连接 WebSocket（直接使用 token）
+    connect() {
+        const token = localStorage.getItem('token')
+        if (!token) {
+            console.warn('未登录，无法建立 WebSocket 连接')
+            return
+        }
+
+        const wsBaseUrl = import.meta.env.VITE_APP_WS_URL || 'ws://localhost:3000'
+        // 根据后端实际要求拼接 token，常见方式为查询参数
+        const wsUrl = `${wsBaseUrl}/api/simulation?token=${token}`
+
         try {
-            // 获取ticket
-            const response = await this.$api.get('/auth/ws-ticket');
-            const ticket = response.data.ticket;
-
-            const wsUrl = `${import.meta.env.VUE_APP_WS_URL}?ticket=${ticket}`;
-            this.socket = new WebSocket(wsUrl);
-
-            this.setupEventHandlers();
+            this.socket = new WebSocket(wsUrl)
+            this.setupEventHandlers()
         } catch (error) {
-            console.error('WebSocket连接失败:', error);
-            this.handleReconnection();
+            console.error('WebSocket 连接失败:', error)
+            this.handleReconnection()
         }
     }
 
     setupEventHandlers() {
         this.socket.onopen = () => {
-            console.log('WebSocket连接已建立');
-            this.reconnectAttempts = 0;
-        };
+            console.log('WebSocket 连接已建立')
+            this.reconnectAttempts = 0
+        }
 
         this.socket.onmessage = (event) => {
-            this.handleMessage(JSON.parse(event.data));
-        };
+            try {
+                const message = JSON.parse(event.data)
+                this.handleMessage(message)
+            } catch (e) {
+                console.error('解析消息失败:', e)
+            }
+        }
 
         this.socket.onclose = () => {
-            console.log('WebSocket连接已关闭');
-            this.handleReconnection();
-        };
+            console.log('WebSocket 连接已关闭')
+            this.handleReconnection()
+        }
 
         this.socket.onerror = (error) => {
-            console.error('WebSocket错误:', error);
-        };
-    }
-
-    handleMessage(message) {
-        const { type, payload } = message;
-
-        switch (type) {
-            case 'ANALYSIS_UPDATE':
-                this.$store.commit('UPDATE_ANALYSIS', payload);
-                break;
-            case 'SAFETY_WARNING':
-                this.$store.commit('UPDATE_SAFETY_WARNING', payload);
-                break;
-            case 'AI_ANALYSIS_ERROR':
-                this.$notify.error({
-                    title: 'AI分析错误',
-                    message: payload.message
-                });
-                break;
-            default:
-                console.warn('未知消息类型:', type);
+            console.error('WebSocket 错误:', error)
         }
     }
 
-    sendMessage(type, payload) {
+    // 处理接收到的消息，派发给所有注册的处理器
+    handleMessage(message) {
+        this.messageHandlers.forEach(handler => {
+            try {
+                handler(message)
+            } catch (e) {
+                console.error('消息处理器执行错误:', e)
+            }
+        })
+    }
+
+    // 注册消息处理器（组件调用）
+    onMessage(handler) {
+        this.messageHandlers.push(handler)
+        return () => {
+            // 返回取消注册的函数
+            this.messageHandlers = this.messageHandlers.filter(h => h !== handler)
+        }
+    }
+
+    // 发送消息
+    send(type, payload) {
         if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-            this.socket.send(JSON.stringify({ type, payload }));
+            this.socket.send(JSON.stringify({ type, payload }))
+        } else {
+            console.warn('WebSocket 未连接，消息未发送')
         }
     }
 
     handleReconnection() {
         if (this.reconnectAttempts < this.maxReconnectAttempts) {
-            this.reconnectAttempts++;
+            this.reconnectAttempts++
             setTimeout(() => {
-                console.log(`尝试重新连接... (${this.reconnectAttempts}/${this.maxReconnectAttempts})`);
-                this.connect();
-            }, this.reconnectInterval);
+                console.log(`尝试重新连接... (${this.reconnectAttempts}/${this.maxReconnectAttempts})`)
+                this.connect()
+            }, this.reconnectInterval)
         }
     }
 
     disconnect() {
         if (this.socket) {
-            this.socket.close();
-            this.socket = null;
+            this.socket.close()
+            this.socket = null
         }
+        this.messageHandlers = []
     }
 }
 
-export default new WebSocketService();
+// 导出单例
+export default new WebSocketService()

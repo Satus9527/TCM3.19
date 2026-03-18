@@ -178,76 +178,41 @@ export default {
 
         loading.value = true
 
-        console.log('开始真实登录...')
-        console.log('登录前 localStorage 状态:', {
-          token: localStorage.getItem('token'),
-          user: localStorage.getItem('user')
-        })
-
-        // 调用真实登录接口
+        console.log('开始登录...')
+        // 调用登录接口
         const loginResponse = await authAPI.login({
           username: loginForm.username.trim(),
           password: loginForm.password
         })
 
         console.log('登录响应:', loginResponse)
-        console.log('完整的登录响应数据:', JSON.stringify(loginResponse, null, 2))
 
-        // 根据日志，正确的路径是：loginResponse.data.data.access_token
-        const token = loginResponse.data?.data?.access_token
+        // 从响应中提取 token（注意：loginResponse 已经是后端返回的 data 部分）
+        const token = loginResponse?.access_token
+        const refreshToken = loginResponse?.refresh_token
+        const userInfo = loginResponse?.user
 
-        console.log('获取到的token:', token ? token.substring(0, 20) + '...' : 'null')
-
-        if (token) {
-          localStorage.setItem('token', token)
-          console.log('保存token到localStorage后立即读取:', localStorage.getItem('token')?.substring(0, 20) + '...')
-        } else {
-          console.error('token为空！响应结构:', loginResponse)
+        if (!token) {
+          console.error('token为空！响应:', loginResponse)
           ElMessage.error('登录失败：未获取到token')
           return
         }
 
-        // 保存refresh token
-        const refreshToken = loginResponse.data?.data?.refresh_token
-        if (refreshToken) {
-          localStorage.setItem('refresh_token', refreshToken)
-        }
-
-        // 保存用户信息
-        const userInfo = loginResponse.data?.data?.user
-        console.log('用户信息:', userInfo)
+        // 保存 token 到 localStorage
+        localStorage.setItem('token', token)
+        if (refreshToken) localStorage.setItem('token', token)
         if (userInfo) {
-          localStorage.setItem('user', JSON.stringify(userInfo))
-          console.log('保存用户信息后立即读取:', localStorage.getItem('user'))
-          // 更新store
+          localStorage.setItem('user-info', JSON.stringify(userInfo))
+          // 更新 store
           await store.dispatch('login', userInfo)
         }
 
         ElMessage.success('登录成功！')
-
-        // 等待一小段时间确保状态已保存
-        await new Promise(resolve => setTimeout(resolve, 50))
-
-        console.log('跳转前最终的localStorage状态:', {
-          token: localStorage.getItem('token'),
-          user: localStorage.getItem('user')
-        })
-
         // 跳转到首页
-        console.log('执行路由跳转到 /dashboard')
-        router.push('/dashboard').catch(err => {
-          console.error('路由跳转失败:', err)
-          // 如果路由跳转失败，尝试强制刷新
-          window.location.href = '/dashboard'
-        })
+        router.push('/dashboard')
       } catch (error) {
         console.error('登录失败:', error)
-        if (error.response) {
-          console.error('登录失败详情:', error.response.data)
-          ElMessage.error(error.response.data?.message || '登录失败，请检查账号密码')
-        } else {
-          ElMessage.error('网络错误，请稍后重试')
-        }
+        ElMessage.error(error.response?.data?.message || '登录失败，请检查账号密码')
       } finally {
         loading.value = false
       }

@@ -386,73 +386,8 @@ import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { userAPI } from '@/api/user'
 import { medicineAPI } from '@/api/medicine'
-import { prescriptionAPI } from '@/api/prescription'
+import { collectionAPI } from '@/api/collection'// 确保存在此导出
 
-// 添加 MedicineDetail 组件定义
-const MedicineDetail = {
-  props: ['medicine'],
-  template: `
-    <div class="medicine-detail">
-      <div v-if="medicine" class="detail-content">
-        <div class="detail-header">
-          <h3>{{ medicine.name }}</h3>
-          <span class="latin-name">{{ medicine.latinName }}</span>
-        </div>
-        <div class="detail-properties">
-          <div class="property-group">
-            <h4>基本信息</h4>
-            <div class="property-item">
-              <span>性味：</span>
-              <span>{{ medicine.property }}</span>
-            </div>
-            <div class="property-item">
-              <span>归经：</span>
-              <span>{{ medicine.meridian }}</span>
-            </div>
-            <div class="property-item">
-              <span>毒性：</span>
-              <el-tag :type="medicine.toxicity === '无毒' ? 'success' : 'warning'">
-                {{ medicine.toxicity }}
-              </el-tag>
-            </div>
-            <div class="property-item">
-              <span>建议剂量：</span>
-              <span>{{ medicine.suggestedDosage }}克</span>
-            </div>
-            <div class="property-item">
-              <span>最大剂量：</span>
-              <span>{{ medicine.maxDosage }}克</span>
-            </div>
-          </div>
-          <div class="property-group">
-            <h4>功效主治</h4>
-            <p>{{ medicine.efficacy }}</p>
-          </div>
-          <div v-if="medicine.contraindications && medicine.contraindications.length" class="property-group">
-            <h4>禁忌</h4>
-            <ul>
-              <li v-for="contra in medicine.contraindications" :key="contra">{{ contra }}</li>
-            </ul>
-          </div>
-          <div v-if="medicine.usage_notes" class="property-group">
-            <h4>用法说明</h4>
-            <p>{{ medicine.usage_notes }}</p>
-          </div>
-          <div v-if="medicine.modernResearch" class="property-group">
-            <h4>现代研究</h4>
-            <p>{{ medicine.modernResearch }}</p>
-          </div>
-        </div>
-        <div class="detail-actions">
-          <el-button type="primary" @click="$emit('add-to-prescription', medicine)">
-            加入处方
-          </el-button>
-          <el-button @click="$emit('close')">关闭</el-button>
-        </div>
-      </div>
-    </div>
-  `
-}
 // 响应式数据
 const activeCategory = ref('all')
 const searchForm = reactive({
@@ -467,21 +402,21 @@ const detailVisible = ref(false)
 const selectedMedicine = ref(null)
 const searchLoading = ref(false)
 
-// 数据
 const categories = ref([])
 const medicines = ref([])
 const recentItems = ref([])
+const userCollections = ref([]) // 存储用户的收藏列表
 
-// 方法 - 保持原有的API调用不变
+// 加载分类（适配后端多种返回格式）
 const loadCategories = async () => {
   try {
-    const result = await medicineAPI.getCategories()
-    // 适配后端返回格式 (code: 200, data: [...])
-    if (result && result.code === 200) {
-      categories.value = result.data || []
+    const res = await medicineAPI.getCategories()
+    // 如果后端返回 { code: 200, data: [...] }
+    if (res && res.code === 200) {
+      categories.value = res.data || []
     } else {
-      categories.value = []
-      console.error('分类数据格式错误:', result)
+      // 如果拦截器已直接返回 data 数组
+      categories.value = res || []
     }
   } catch (error) {
     console.error('加载分类失败:', error)
@@ -489,6 +424,7 @@ const loadCategories = async () => {
   }
 }
 
+// 加载药材列表
 const loadMedicines = async () => {
   searchLoading.value = true
   try {
@@ -497,25 +433,30 @@ const loadMedicines = async () => {
       category: searchForm.category === 'all' ? '' : searchForm.category,
       page: currentPage.value,
       limit: pageSize.value,
-      sortBy: 'created_at', // 默认按创建时间排序
-      sortOrder: 'DESC' // 默认降序排序
+      sortBy: 'created_at',
+      sortOrder: 'DESC'
     }
-
-    const result = await medicineAPI.search(params)
-    // 添加完整的数据结构检查 - 适配后端返回格式 (code: 200, data: [...], pagination: {...})
-    if (result && result.code === 200) {
-      medicines.value = result.data || []
-      totalMedicines.value = result.pagination?.total || 0
+    const res = await medicineAPI.search(params)
+    if (res && res.code === 200) {
+      // 映射药材列表
+      medicines.value = (res.data || []).map(item => ({
+        id: item.medicine_id || item.id,
+        name: item.name,
+        property: item.nature,
+        efficacy: item.efficacy,
+        meridian: item.meridian,
+        toxicity: item.toxicity,
+        // 其他需要的字段
+      }))
+      totalMedicines.value = res.pagination?.total || 0
     } else {
-      medicines.value = []
-      totalMedicines.value = 0
-      console.error('药材数据格式错误:', result)
+      // 兼容直接返回数据的情况
+      medicines.value = res.data || res || []
+      totalMedicines.value = res.pagination?.total || medicines.value.length
     }
   } catch (error) {
-    console.error('搜索药材失败:', error)
+    console.error('搜索失败:', error)
     ElMessage.error('搜索失败')
-    medicines.value = []
-    totalMedicines.value = 0
   } finally {
     searchLoading.value = false
   }
@@ -547,52 +488,34 @@ const resetSearch = () => {
 }
 
 const viewMedicineDetail = async (medicine) => {
+  if (!medicine || !medicine.id) {
+    console.warn('viewMedicineDetail called with invalid medicine', medicine)
+    return
+  }
   try {
-    const result = await medicineAPI.getDetail(medicine.id)
-    // 适配后端返回格式 (code: 200, data: {...})
-    if (result && result.code === 200) {
-      selectedMedicine.value = result.data
-      detailVisible.value = true
-
-      // 添加到最近查阅
-      addToRecent(medicine)
+    const res = await medicineAPI.getDetail(medicine.id)
+    if (res && res.code === 200) {
+      selectedMedicine.value = res.data
     } else {
-      console.error('药材详情数据格式错误:', result)
-      ElMessage.error('获取详情失败')
+      selectedMedicine.value = res.data || res
     }
+    detailVisible.value = true
+    addToRecent(medicine)
   } catch (error) {
     console.error('获取药材详情失败:', error)
     ElMessage.error('获取详情失败')
   }
 }
 
-const toggleFavorite = async (medicine) => {
-  try {
-    await medicineAPI.toggleFavorite(medicine.id)
-    medicine.favorite = !medicine.favorite
-    ElMessage.success(medicine.favorite ? '已收藏' : '已取消收藏')
-  } catch (error) {
-    console.error('收藏操作失败:', error)
-    ElMessage.error('操作失败')
-  }
-}
-
 const addToRecent = (medicine) => {
-  const existingIndex = recentItems.value.findIndex(item => item.id === medicine.id)
-  if (existingIndex > -1) {
-    recentItems.value.splice(existingIndex, 1)
-  }
-
+  const idx = recentItems.value.findIndex(item => item.id === medicine.id)
+  if (idx > -1) recentItems.value.splice(idx, 1)
   recentItems.value.unshift({
     id: medicine.id,
     name: medicine.name,
     time: '刚刚'
   })
-
-  // 只保留最近5个
-  if (recentItems.value.length > 5) {
-    recentItems.value = recentItems.value.slice(0, 5)
-  }
+  if (recentItems.value.length > 5) recentItems.value = recentItems.value.slice(0, 5)
 }
 
 const addToPrescription = (medicine) => {
@@ -600,11 +523,75 @@ const addToPrescription = (medicine) => {
   detailVisible.value = false
 }
 
+const toggleFavorite = async (medicine) => {
+  try {
+    if (medicine.favorite) {
+      // 取消收藏
+      if (!medicine.collectionId) {
+        ElMessage.warning('收藏ID不存在，无法取消')
+        return
+      }
+      await collectionAPI.remove(medicine.collectionId)
+      medicine.favorite = false
+      delete medicine.collectionId  // 可选，清除ID
+      ElMessage.success('已取消收藏')
+    } else {
+      // 添加收藏
+      const res = await collectionAPI.add({
+        content_type: 'medicine',
+        content_id: medicine.id
+      })
+      // 假设后端返回 { collection_id: 'xxx' } 或 { id: 'xxx' }
+      medicine.collectionId = res.collection_id || res.id
+      medicine.favorite = true
+      ElMessage.success('收藏成功')
+    }
+  } catch (error) {
+    if (error.response?.status === 409) {
+      // 已收藏过的处理
+      ElMessage.warning('您已经收藏过该药材')
+      // 尝试从错误响应中获取收藏ID（如果后端返回）
+      if (error.response.data?.collection_id) {
+        medicine.collectionId = error.response.data.collection_id
+      }
+      medicine.favorite = true  // 确保按钮状态正确
+    } else {
+      console.error('收藏操作失败:', error)
+      ElMessage.error('操作失败，请稍后重试')
+    }
+  }
+}
 const showFavorites = async () => {
   try {
-    const result = await userAPI.getFavorites()
-    medicines.value = result.data
-    totalMedicines.value = result.data.length
+    const collections = await collectionAPI.getList()
+    if (!collections || collections.length === 0) {
+      medicines.value = []
+      totalMedicines.value = 0
+      activeCategory.value = 'favorites'
+      return
+    }
+
+    // 并发获取每个收藏药材的详情
+    const details = await Promise.all(
+        collections.map(async (col) => {
+          try {
+            const detail = await medicineAPI.getDetail(col.content_id)
+            // 将收藏ID和收藏状态附加到药材对象上
+            return {
+              ...detail,
+              id: detail.medicine_id || detail.id, // 确保有 id 字段
+              collectionId: col.collection_id,
+              favorite: true
+            }
+          } catch (e) {
+            console.error(`获取药材详情失败 content_id=${col.content_id}:`, e)
+            return null
+          }
+        })
+    )
+
+    medicines.value = details.filter(Boolean)
+    totalMedicines.value = medicines.value.length
     activeCategory.value = 'favorites'
     ElMessage.success('显示收藏列表')
   } catch (error) {
@@ -619,12 +606,9 @@ const showLearningHistory = () => {
 
 const viewItem = (item) => {
   const medicine = medicines.value.find(m => m.id === item.id)
-  if (medicine) {
-    viewMedicineDetail(medicine)
-  }
+  if (medicine) viewMedicineDetail(medicine)
 }
 
-// 初始化
 onMounted(() => {
   loadCategories()
   loadMedicines()

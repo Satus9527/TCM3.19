@@ -849,12 +849,10 @@ export default {
         ElMessage.warning('请先添加药材')
         return
       }
-
       saving.value = true
       try {
         const prescriptionData = {
           name: prescriptionName.value,
-          description: mainDisease.value,
           mainDisease: mainDisease.value,
           medicines: prescriptionMedicines.value.map(med => ({
             id: med.id,
@@ -864,15 +862,10 @@ export default {
           })),
           compatibilityMode: compatibilityMode.value
         }
-
-        const result = await prescriptionAPI.save(prescriptionData)
-        ElMessage.success(result.message || '处方保存成功')
-
-        // 重置表单
-        prescriptionName.value = '未命名处方'
-        mainDisease.value = ''
+        await prescriptionAPI.save(prescriptionData)  // 假设后端有保存接口
+        ElMessage.success('处方保存成功')
+        // 重置...
       } catch (error) {
-        console.error('保存处方失败:', error)
         ElMessage.error('保存处方失败')
       } finally {
         saving.value = false
@@ -914,36 +907,21 @@ export default {
     }
 
     const analyzeCompatibility = async () => {
-      if (prescriptionMedicines.value.length === 0) {
-        ElMessage.warning('请先添加药材')
-        return
-      }
-
       analyzing.value = true
       try {
         const result = await prescriptionAPI.analyze({
           medicines: prescriptionMedicines.value
         })
-
-        // 增加对象存在性校验，避免undefined读取属性
-        if (!result || !result.data) {
-          console.warn("配伍分析结果数据异常，无法获取分析数据");
-          ElMessage.warning('配伍分析结果数据异常')
-          return
-        }
-
-        const analysisData = result.data
-        tasteAnalysis.value = analysisData.tasteAnalysis || []
-        meridianAnalysis.value = analysisData.meridianAnalysis || []
-        synergyEffects.value = analysisData.synergyEffects || []
-        tabooList.value = analysisData.tabooList || []
-        safetySuggestions.value = analysisData.safetySuggestions || []
-        compatibilityScore.value = analysisData.compatibilityScore || 0
-
+        // result 是 data 部分
+        tasteAnalysis.value = result.tasteAnalysis || []
+        meridianAnalysis.value = result.meridianAnalysis || []
+        synergyEffects.value = result.synergyEffects || []
+        tabooList.value = result.tabooList || []
+        safetySuggestions.value = result.safetySuggestions || []
+        compatibilityScore.value = result.compatibilityScore || 0
         ElMessage.success('配伍分析完成')
         activeAnalysisTab.value = 'property'
       } catch (error) {
-        console.error('配伍分析失败:', error)
         ElMessage.error('配伍分析失败')
       } finally {
         analyzing.value = false
@@ -1011,31 +989,14 @@ export default {
     const loadMedicines = async () => {
       loadingMedicines.value = true
       try {
-        const [medicinesResult, categoriesResult] = await Promise.all([
-          medicineAPI.search({ limit: 100 }),
+        const [medicinesRes, categoriesData] = await Promise.all([
+          medicineAPI.search({ limit: 100 }),  // 返回完整响应
           medicineAPI.getCategories()
         ])
-
-        // 添加数据结构检查 - 适配后端返回格式 (code: 200, data: [...])
-        if (medicinesResult && medicinesResult.code === 200) {
-          allMedicines.value = medicinesResult.data || []
-        } else {
-          allMedicines.value = []
-          console.error('药材数据格式错误:', medicinesResult)
-        }
-        
-        if (categoriesResult && categoriesResult.code === 200) {
-          categories.value = categoriesResult.data || []
-        } else {
-          categories.value = []
-          console.error('分类数据格式错误:', categoriesResult)
-        }
+        allMedicines.value = medicinesRes.data || []
+        categories.value = categoriesData || []
       } catch (error) {
-        console.error('加载药材失败:', error)
         ElMessage.error('加载药材失败')
-        // 设置默认值，防止页面崩溃
-        allMedicines.value = []
-        categories.value = []
       } finally {
         loadingMedicines.value = false
       }

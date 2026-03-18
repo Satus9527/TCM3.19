@@ -196,7 +196,8 @@
 
 <script>
 import { ref, reactive, onMounted } from 'vue'
-import { useRouter,useStore } from 'vue-router'
+import { useRouter} from 'vue-router'
+import {useStore} from 'vuex'
 import { ElMessage } from 'element-plus'
 import {authAPI} from "@/api/index.js";
 
@@ -271,7 +272,6 @@ export default {
         console.log('表单数据:', registerForm)
         console.log('当前时间:', new Date().toISOString())
 
-        // 准备注册数据 - 使用用户输入的邮箱
         const registerData = {
           username: registerForm.name.trim(),
           password: registerForm.password,
@@ -282,50 +282,38 @@ export default {
 
         console.log('发送的注册数据:', JSON.stringify(registerData, null, 2))
 
-        // 调用注册接口
         const response = await authAPI.register(registerData)
-
         console.log('注册响应:', response)
 
-        // 根据后端响应格式调整判断条件
-        if (response.success === true || response.code === 200 || response.code === 201) {
+        // 判断成功：检查是否包含 access_token 和 user
+        if (response && response.access_token && response.user) {
           ElMessage.success('注册成功！')
 
-          // 直接使用注册返回的token，不要再次登录！
-          console.log('完整的注册响应:', response)
+          // 保存 token
+          const token = response.access_token
+          localStorage.setItem('token', token)
+          console.log('Token已保存到localStorage:', token.substring(0, 20) + '...')
 
-          // 保存token到localStorage
-          const token = response.data?.access_token || response.access_token
-          const userInfo = response.data?.user || response.user
-
-          if (token) {
-            localStorage.setItem('token', token)
-            console.log('Token已保存到localStorage:', token.substring(0, 20) + '...')
+          // 保存 refresh token
+          if (response.refresh_token) {
+            localStorage.setItem('refresh_token', response.refresh_token)
           }
 
-          if (response.data?.refresh_token) {
-            localStorage.setItem('refresh_token', response.data.refresh_token)
-          }
+          // 保存用户信息
+          const userInfo = response.user
+          localStorage.setItem('user', JSON.stringify(userInfo))
+          console.log('用户信息已保存:', userInfo)
 
-          if (userInfo) {
-            localStorage.setItem('user', JSON.stringify(userInfo))
-            console.log('用户信息已保存:', userInfo)
-
-            // 使用 setup 函数中定义的 store
-            store.commit('setUser', userInfo)
-            store.commit('setLoggedIn', true)
-            console.log('Store状态已更新')
-          }
+          // 更新 Vuex store
+          store.commit('SET_USER_INFO', userInfo)
 
           ElMessage.success('注册成功！正在跳转到首页...')
-
-          // 直接跳转到首页，不使用自动登录
           setTimeout(() => {
-            console.log('跳转到首页...')
             router.push('/dashboard')
           }, 1000)
         } else {
-          ElMessage.error(response.message || '注册失败')
+          // 如果响应中没有 token，可能返回了错误信息（但正常情况下错误会进入 catch）
+          ElMessage.error(response?.message || '注册失败，请稍后重试')
         }
       } catch (error) {
         console.error('=== 注册失败详情 ===')
@@ -344,7 +332,11 @@ export default {
             }
           } else if (error.response.status === 409) {
             ElMessage.error('用户名、手机号或邮箱已被注册')
+          } else {
+            ElMessage.error('注册失败，请稍后重试')
           }
+        } else {
+          ElMessage.error('网络错误，请稍后重试')
         }
       } finally {
         loading.value = false

@@ -343,68 +343,44 @@ export default {
     }
 
     // 加载统计数据
+    // 修改 loadStats
     const loadStats = async () => {
       try {
-        // 如果 API 可用，调用 API
-        if (userAPI && typeof userAPI.getStats === 'function') {
-          const response = await userAPI.getStats()
-          if (response.code === 200 && response.data) {
-            const statsData = response.data
+        const statsData = await userAPI.getStats()  // 直接返回数据对象
+        quickStats.value = [
+          { label: '配伍记录', value: statsData.prescriptions || 0, icon: 'ri-book-2-line', color: 'rgba(232,216,185,0.3)' },
+          { label: '收藏内容', value: statsData.favorites || 0, icon: 'ri-star-line', color: 'rgba(232,216,185,0.3)' },
+          { label: '学习时长', value: Math.floor((statsData.learningHours || 0) / 60) + '小时', icon: 'ri-time-line', color: 'rgba(232,216,185,0.3)' } // 分钟转小时
+        ]
 
-            // 更新快速统计
-            quickStats.value = [
-              {
-                label: '配伍记录',
-                value: statsData.prescriptions || '0',
-                icon: 'ri-book-2-line',
-                color: 'rgba(232,216,185,0.3)'
-              },
-              {
-                label: '收藏内容',
-                value: statsData.favorites || '0',
-                icon: 'ri-star-line',
-                color: 'rgba(232,216,185,0.3)'
-              },
-              {
-                label: '学习时长',
-                value: `${statsData.learningHours || 0}小时`,
-                icon: 'ri-time-line',
-                color: 'rgba(232,216,185,0.3)'
-              }
-            ]
-
-            // 更新数据概览
-            statsOverview.value = [
-              {
-                title: '药材库总量',
-                value: statsData.medicineCount || '0',
-                unit: '种',
-                trend: statsData.medicineTrend || 0,
-                description: '较上月新增',
-                chartData: statsData.medicineChartData || [30, 40, 50, 60, 70, 80, 90]
-              },
-              {
-                title: '配伍成功率',
-                value: statsData.compatibilityRate || '0',
-                unit: '%',
-                trend: statsData.rateTrend || 0,
-                description: '保持稳定水平',
-                chartData: statsData.rateChartData || [65, 70, 75, 80, 85, 90, 95]
-              },
-              {
-                title: '学习进度',
-                value: statsData.learningProgress || '0',
-                unit: '%',
-                trend: statsData.progressTrend || 0,
-                description: '本周进步明显',
-                chartData: statsData.progressChartData || [20, 30, 40, 50, 60, 70, 80]
-              }
-            ]
+        statsOverview.value = [
+          {
+            title: '药材库总量',
+            value: statsData.medicineCount || 0,
+            unit: '种',
+            trend: statsData.medicineTrend || 0,
+            description: '较上月新增',
+            chartData: statsData.medicineChartData || [30,40,50,60,70,80,90]
+          },
+          {
+            title: '配伍成功率',
+            value: statsData.compatibilityRate || 0,
+            unit: '%',
+            trend: statsData.rateTrend || 0,
+            description: '保持稳定水平',
+            chartData: statsData.rateChartData || [65,70,75,80,85,90,95]
+          },
+          {
+            title: '学习进度',
+            value: statsData.learningProgress || 0,
+            unit: '%',
+            trend: statsData.progressTrend || 0,
+            description: '本周进步明显',
+            chartData: statsData.progressChartData || [20,30,40,50,60,70,80]
           }
-        }
+        ]
       } catch (error) {
         console.warn('加载统计数据失败:', error)
-        // 保持默认值
       }
     }
 
