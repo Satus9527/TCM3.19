@@ -1,26 +1,26 @@
 const express = require('express');
 const { default: addRequestId } = require('express-request-id');
-const config = require('../config');
-const logger = require('./utils/logger');
-const db = require('./models');
+const config = require('./config');
+const logger = require('./src/utils/logger');
+const db = require('./src/models');
 
 // 导入中间件
-const corsMiddleware = require('./middlewares/corsConfig');
-const requestLogger = require('./middlewares/requestLogger');
-const errorHandler = require('./middlewares/errorHandler');
+const corsMiddleware = require('./src/middlewares/corsConfig');
+const requestLogger = require('./src/middlewares/requestLogger');
+const errorHandler = require('./src/middlewares/errorHandler');
 
 // 导入路由
-const indexRoutes = require('./routes');
-const authRoutes = require('./routes/authRoutes');
-const medicineRoutes = require('./routes/medicineRoutes');
-const formulaController = require('./controllers/formulaController');
-const medicineController = require('./controllers/medicineController');
-const formulaRoutes = require('./routes/formulaRoutes');
-const collectionRoutes = require('./routes/collectionRoutes');
-const prescriptionRoutes = require('./routes/prescriptionRoutes');
-const userRoutes = require('./routes/userRoutes');
-const aiRoutes = require('./routes/aiRoutes');
-const learningRoutes = require('./routes/learningRoutes');
+const indexRoutes = require('./src/routes');
+const authRoutes = require('./src/routes/authRoutes');
+const medicineRoutes = require('./src/routes/medicineRoutes');
+const formulaController = require('./src/controllers/formulaController');
+const medicineController = require('./src/controllers/medicineController');
+const formulaRoutes = require('./src/routes/formulaRoutes');
+const collectionRoutes = require('./src/routes/collectionRoutes');
+const prescriptionRoutes = require('./src/routes/prescriptionRoutes');
+const userRoutes = require('./src/routes/userRoutes');
+const aiRoutes = require('./src/routes/aiRoutes');
+const learningRoutes = require('./src/routes/learningRoutes');
 
 // 创建 Express 应用
 const app = express();
@@ -79,23 +79,23 @@ app.use('/api', aiRoutes);
 app.use('/api/learning', learningRoutes);
 
 // 知识库路由
-const knowledgeRoutes = require('./routes/knowledgeRoutes');
+const knowledgeRoutes = require('./src/routes/knowledgeRoutes');
 app.use('/api/knowledge', knowledgeRoutes);
 
 // AI推荐路由
-const recommendationRoutes = require('./routes/recommendationRoutes');
+const recommendationRoutes = require('./src/routes/recommendationRoutes');
 app.use('/api/recommend', recommendationRoutes);
 
 // 个性化内容路由（收藏、模拟方案）
-const contentRoutes = require('./routes/contentRoutes');
+const contentRoutes = require('./src/routes/contentRoutes');
 app.use('/api/content', contentRoutes);
 
 // 文件管理路由（上传、列表、删除）
-const fileRoutes = require('./routes/fileRoutes');
+const fileRoutes = require('./src/routes/fileRoutes');
 app.use('/api/files', fileRoutes);
 
 // 功效协同路由
-const synergyRoutes = require('./routes/synergyRoutes');
+const synergyRoutes = require('./src/routes/synergyRoutes');
 app.use('/api/synergy', synergyRoutes);
 
 // 用户路由 (待实现)
@@ -121,7 +121,7 @@ app.use((req, res) => {
 app.use(errorHandler);
 
 // 导入 WebSocket 服务
-const { initializeWebSocket, closeAllConnections, getConnectionStats } = require('./services/simulationSocketService');
+const { initializeWebSocket, closeAllConnections, getConnectionStats } = require('./src/services/simulationSocketService');
 
 // 存储 HTTP server 实例
 let httpServer = null;
