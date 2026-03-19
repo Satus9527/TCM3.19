@@ -626,10 +626,10 @@ export default {
     const filteredMedicines = computed(() => {
       let filtered = allMedicines.value
 
-      // 分类筛选
-      if (activeCategory.value !== 'all') {
-        filtered = filtered.filter(med => med.category === activeCategory.value)
-      }
+      // // 分类筛选
+      // if (activeCategory.value !== 'all') {
+      //   filtered = filtered.filter(med => med.category === activeCategory.value)
+      // }
 
       // 关键词搜索
       if (searchKeyword.value) {
@@ -989,14 +989,34 @@ export default {
     const loadMedicines = async () => {
       loadingMedicines.value = true
       try {
-        const [medicinesRes, categoriesData] = await Promise.all([
-          medicineAPI.search({ limit: 100 }),  // 返回完整响应
-          medicineAPI.getCategories()
-        ])
-        allMedicines.value = medicinesRes.data || []
-        categories.value = categoriesData || []
+        // 获取药材列表（假设 medicineAPI.search 返回完整响应）
+        const medicinesRes = await medicineAPI.search({ limit: 100 })
+        // 处理药材数据：兼容多种返回格式
+        if (Array.isArray(medicinesRes)) {
+          allMedicines.value = medicinesRes
+        } else if (medicinesRes && Array.isArray(medicinesRes.data)) {
+          allMedicines.value = medicinesRes.data
+        } else if (medicinesRes && medicinesRes.data && Array.isArray(medicinesRes.data.data)) {
+          allMedicines.value = medicinesRes.data.data // 如果 data 嵌套
+        } else {
+          allMedicines.value = []
+        }
+
+        // 获取分类列表
+        const categoriesRes = await medicineAPI.getCategories()
+        if (Array.isArray(categoriesRes)) {
+          categories.value = categoriesRes
+        } else if (categoriesRes && Array.isArray(categoriesRes.data)) {
+          categories.value = categoriesRes.data
+        } else {
+          categories.value = []
+        }
+
+        console.log('加载的药材列表:', allMedicines.value)
+        console.log('分类列表:', categories.value)
       } catch (error) {
         ElMessage.error('加载药材失败')
+        console.error(error)
       } finally {
         loadingMedicines.value = false
       }

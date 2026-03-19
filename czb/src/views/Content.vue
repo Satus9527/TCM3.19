@@ -208,6 +208,7 @@ import { useStore } from 'vuex'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { learningAPI, prescriptionAPI, uploadAPI } from '@/api'
 import { collectionAPI} from '@/api/collection'
+import { medicineAPI } from '@/api/medicine'
 
 export default {
   name: 'AncientContent',
@@ -237,19 +238,39 @@ export default {
     const loadFavorites = async () => {
       loading.value.favorites = true
       try {
-        const res = await collectionAPI.getList()
-// 假设返回数组，每个元素包含 id, name, property, efficacy, category_name, created_at 等
-        favorites.value = res.map(item => ({
-          id: item.id,
-          name: item.name,
-          property: item.property || '',
-          efficacy: item.efficacy || '',
-          categoryName: item.category_name || '未分类',
-          favoriteTime: item.created_at || item.favorite_time
-        }))
+        const collections = await collectionAPI.getList() // 返回收藏列表数组
+        if (!collections || collections.length === 0) {
+          favorites.value = []
+          return
+        }
+
+        // 并发获取每个收藏项的药材详情
+        const details = await Promise.all(
+            collections.map(async (col) => {
+              try {
+                if (col.content_type !== 'medicine') return null // 只处理药材收藏
+                const medicine = await medicineAPI.getDetail(col.content_id)
+                // 映射为卡片所需字段
+                return {
+                  id: medicine.medicine_id || medicine.id, // 药材ID
+                  collectionId: col.collection_id,         // 收藏ID（用于移除收藏）
+                  name: medicine.name,
+                  property: medicine.nature || '',
+                  efficacy: medicine.efficacy || '',
+                  categoryName: medicine.category || '未分类',
+                  favoriteTime: col.created_at || col.favorite_time
+                }
+              } catch (e) {
+                console.error(`获取药材详情失败 content_id=${col.content_id}`, e)
+                return null
+              }
+            })
+        )
+
+        favorites.value = details.filter(Boolean)
       } catch (error) {
+        console.error('加载收藏失败', error)
         ElMessage.error('加载收藏失败，请稍后重试')
-        console.error(error)
       } finally {
         loading.value.favorites = false
       }
@@ -265,13 +286,12 @@ export default {
           title: record.topic,
           description: `学习时长：${record.duration || '--'}分钟`,
           time: record.created_at,
-          contentType: record.content_type || 'medicine', // 默认
-          type: getRecordType(record.content_type)        // 直接映射类型
+          contentType: record.content_type || 'medicine',
+          type: getRecordType(record.content_type)
         }))
       } catch (error) {
         console.error('加载学习记录失败', error)
-        // 不弹错误，静默显示空数据
-        learningHistory.value = []
+        learningHistory.value = []  // 置空，不显示错误
       } finally {
         loading.value.history = false
       }
@@ -291,8 +311,8 @@ export default {
           createdAt: p.created_at || p.create_time
         }))
       } catch (error) {
-        ElMessage.error('加载处方失败')
-        console.error(error)
+        console.error('加载处方失败', error)
+        userPrescriptions.value = []  // 置空，不显示错误
       } finally {
         loading.value.prescriptions = false
       }
@@ -328,8 +348,7 @@ export default {
 
     // 查看收藏
     const viewFavorite = (item) => {
-      // 根据收藏类型跳转到对应详情页，这里假设跳转到知识库并传递id
-      router.push({ path: '/knowledge', query: { id: item.id, type: item.categoryName } })
+      router.push({ path: '/knowledge', query: { id: item.id } })
     }
 
     // 移除收藏
@@ -338,8 +357,8 @@ export default {
         await ElMessageBox.confirm(`确定要移除收藏 "${item.name}" 吗？`, '提示', {
           type: 'warning'
         })
-        await collectionAPI.remove(item.id)
-        favorites.value = favorites.value.filter(fav => fav.id !== item.id)
+        await collectionAPI.remove(item.collectionId)
+        favorites.value = favorites.value.filter(fav => fav.collectionId !== item.collectionId)
         ElMessage.success('移除收藏成功')
       } catch (error) {
         if (error !== 'cancel') {

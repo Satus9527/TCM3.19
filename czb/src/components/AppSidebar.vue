@@ -55,42 +55,11 @@
                 <i class="ri-user-line"></i>
                 <span>个人中心</span>
               </el-menu-item>
-
-              <!-- 分隔线 -->
-              <div class="menu-divider"></div>
-
-              <el-menu-item index="/help" class="menu-item">
-                <i class="ri-question-line"></i>
-                <span>帮助中心</span>
-              </el-menu-item>
             </el-menu>
           </div>
 
           <!-- 用户操作区域 -->
           <div class="user-actions">
-            <!-- 消息通知 -->
-            <el-dropdown trigger="click" class="action-item" placement="top-start">
-              <div class="action-btn">
-                <el-badge :value="messageCount" :max="99" class="message-badge">
-                  <i class="ri-notification-3-line"></i>
-                </el-badge>
-                <span class="action-text">消息通知</span>
-              </div>
-              <template #dropdown>
-                <el-dropdown-menu class="ancient-dropdown">
-                  <el-dropdown-item v-for="msg in messages" :key="msg.id">
-                    <div class="message-item">
-                      <div class="message-title">{{ msg.title }}</div>
-                      <div class="message-time">{{ msg.time }}</div>
-                    </div>
-                  </el-dropdown-item>
-                  <el-dropdown-item divided>
-                    <div class="view-all-messages" @click="viewAllMessages">查看全部消息</div>
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-
             <!-- 设置 -->
             <div class="action-item" @click="goToSettings">
               <div class="action-btn">

@@ -2,7 +2,7 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
-import store from '@/store'  // 引入 Vuex store
+import store from '@/store'
 
 const request = axios.create({
     baseURL: import.meta.env.VITE_APP_API_BASE_URL || 'http://localhost:3000',
@@ -21,6 +21,11 @@ request.interceptors.request.use(
 
 request.interceptors.response.use(
     (response) => {
+        // 新增：如果请求配置了 returnFullResponse，则直接返回完整响应
+        if (response.config.returnFullResponse) {
+            return response
+        }
+
         const res = response.data
         // 1. 如果返回的是数组（某些列表接口直接返回数组），直接返回
         if (Array.isArray(res)) {
@@ -44,6 +49,7 @@ request.interceptors.response.use(
         return Promise.reject(new Error(msg))
     },
     (error) => {
+        // 原有错误处理不变
         if (error.response?.status === 401) {
             localStorage.removeItem('token')
             store.commit('CLEAR_USER_INFO')
@@ -51,10 +57,9 @@ request.interceptors.response.use(
                 router.push('/login')
                 ElMessage.error('登录已过期，请重新登录')
             }
-        }else if (error.response?.status === 409) {
-            // 409 由业务代码自行处理，这里只透传错误
+        } else if (error.response?.status === 409) {
             return Promise.reject(error)
-        }else {
+        } else {
             ElMessage.error(error.response?.data?.message || '网络错误')
         }
         return Promise.reject(error)

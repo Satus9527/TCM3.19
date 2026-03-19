@@ -145,7 +145,7 @@
                   :page-size="pageSize"
                   v-model:current-page="currentPage"
                   @current-change="handlePageChange"
-              ></el-pagination>
+              />
             </div>
           </div>
 
@@ -384,9 +384,8 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { userAPI } from '@/api/user'
 import { medicineAPI } from '@/api/medicine'
-import { collectionAPI } from '@/api/collection'// 确保存在此导出
+import { collectionAPI } from '@/api/collection'
 
 // 响应式数据
 const activeCategory = ref('all')
@@ -405,26 +404,68 @@ const searchLoading = ref(false)
 const categories = ref([])
 const medicines = ref([])
 const recentItems = ref([])
-const userCollections = ref([]) // 存储用户的收藏列表
+const userCollections = ref([]) // 用户收藏列表
 
-// 加载分类（适配后端多种返回格式）
+// ---------- 加载用户收藏 ----------
+const loadUserCollections = async () => {
+  try {
+    const res = await collectionAPI.getList()
+    // 假设返回格式 [{ collection_id, content_type, content_id, created_at }]
+    userCollections.value = res || []
+  } catch (error) {
+    console.error('加载收藏列表失败', error)
+    userCollections.value = []
+  }
+}
+
+// ---------- 合并收藏状态 ----------
+const mergeCollections = (medicineList) => {
+  const map = {}
+  userCollections.value.forEach(col => {
+    if (col.content_type === 'medicine') {
+      map[col.content_id] = col.collection_id
+    }
+  })
+  return medicineList.map(item => ({
+    ...item,
+    favorite: !!map[item.id],
+    collectionId: map[item.id] || null
+  }))
+}
+
+// ---------- 加载分类 ----------
 const loadCategories = async () => {
   try {
     const res = await medicineAPI.getCategories()
-    // 如果后端返回 { code: 200, data: [...] }
-    if (res && res.code === 200) {
-      categories.value = res.data || []
-    } else {
-      // 如果拦截器已直接返回 data 数组
-      categories.value = res || []
-    }
+    console.log('categories response:', res)
+    let list = res.data || res || []
+    categories.value = list.map(cat => ({
+      id: cat.category_id || cat.id, // 统一用 id
+      name: cat.name,
+      icon: cat.icon || 'el-icon-folder',
+      count: 0
+    }))
   } catch (error) {
-    console.error('加载分类失败:', error)
+    console.error('加载分类失败', error)
     ElMessage.error('加载分类失败')
   }
 }
 
-// 加载药材列表
+// ---------- 更新分类数量 ----------
+const updateCategoryCounts = () => {
+  const counts = {}
+  medicines.value.forEach(med => {
+    const catId = med.categoryId
+    if (catId) {
+      counts[catId] = (counts[catId] || 0) + 1
+    }
+  })
+  categories.value = categories.value.map(cat => ({
+    ...cat,
+    count: counts[cat.id] || 0
+  }))
+}
+// ---------- 加载药材列表 ----------
 const loadMedicines = async () => {
   searchLoading.value = true
   try {
@@ -436,45 +477,83 @@ const loadMedicines = async () => {
       sortBy: 'created_at',
       sortOrder: 'DESC'
     }
-    const res = await medicineAPI.search(params)
-    if (res && res.code === 200) {
-      // 映射药材列表
-      medicines.value = (res.data || []).map(item => ({
-        id: item.medicine_id || item.id,
-        name: item.name,
-        property: item.nature,
-        efficacy: item.efficacy,
-        meridian: item.meridian,
-        toxicity: item.toxicity,
-        // 其他需要的字段
-      }))
-      totalMedicines.value = res.pagination?.total || 0
+    const response = await medicineAPI.search(params, true)
+    console.log('medicines full response:', response)
+    console.log('response.data:', response.data) // 查看实际结构
+
+    // 从 response.data 中提取药材数组和总数
+    let rawList = []
+    let total = 0
+
+    const resData = response.data // 后端返回的原始 JSON 对象
+
+    // 根据实际结构判断
+    if (Array.isArray(resData)) {
+      // 直接返回数组（较少见）
+      rawList = resData
+      total = rawList.length
+    } else if (resData && Array.isArray(resData.data)) {
+      // 结构 A: { code:200, data: [...], pagination: {...} }
+      rawList = resData.data
+      total = resData.pagination?.total || rawList.length
+    } else if (resData && Array.isArray(resData.items)) {
+      // 结构 B: { code:200, data: { items:[...], total:100 } }
+      rawList = resData.items
+      total = resData.total || rawList.length
     } else {
-      // 兼容直接返回数据的情况
-      medicines.value = res.data || res || []
-      totalMedicines.value = res.pagination?.total || medicines.value.length
+      console.warn('无法识别的数据结构', resData)
+      rawList = []
+      total = 0
     }
+
+    // 可选：从响应头获取总数（如果后端设置了 X-Total-Count）
+    const headerTotal = response.headers['x-total-count']
+    if (headerTotal) {
+      total = parseInt(headerTotal, 10)
+    }
+
+    // 建立分类名称到ID的映射（注意：分类字段目前为 null，暂时无法计数）
+    const nameToId = {}
+    categories.value.forEach(cat => {
+      nameToId[cat.name] = cat.id
+    })
+
+    const medicinesList = rawList.map(item => ({
+      id: item.medicine_id || item.id,
+      name: item.name,
+      latinName: item.latin_name || item.latinName || '',
+      property: item.nature || '',
+      efficacy: item.efficacy || '',
+      meridian: item.meridian || '',
+      toxicity: item.toxicity || '无毒',
+      categoryId: nameToId[item.category] || null, // 分类映射，目前可能为 null
+      categoryName: item.category || ''
+    }))
+
+    medicines.value = mergeCollections(medicinesList)
+    totalMedicines.value = total
+    console.log('totalMedicines:', totalMedicines.value)
+
+    updateCategoryCounts() // 更新分类计数，但若 categoryId 为 null，分类数量仍为0
   } catch (error) {
-    console.error('搜索失败:', error)
+    console.error('搜索失败', error)
     ElMessage.error('搜索失败')
   } finally {
     searchLoading.value = false
   }
 }
 
-const handleSearch = () => {
+// ---------- 切换分类 ----------
+const handleCategoryChange = (categoryId) => {
+  activeCategory.value = categoryId
+  searchForm.category = categoryId // 直接存储ID
   currentPage.value = 1
   loadMedicines()
 }
 
-const handleCategoryChange = (categoryId) => {
-  activeCategory.value = categoryId
-  searchForm.category = categoryId
-  handleSearch()
-}
-
-const handlePageChange = (page) => {
-  currentPage.value = page
+// ---------- 搜索、重置、分页 ----------
+const handleSearch = () => {
+  currentPage.value = 1
   loadMedicines()
 }
 
@@ -487,11 +566,52 @@ const resetSearch = () => {
   loadMedicines()
 }
 
-const viewMedicineDetail = async (medicine) => {
-  if (!medicine || !medicine.id) {
-    console.warn('viewMedicineDetail called with invalid medicine', medicine)
-    return
+const handlePageChange = (page) => {
+  currentPage.value = page
+  loadMedicines()
+}
+
+// ---------- 收藏/取消收藏 ----------
+const toggleFavorite = async (medicine) => {
+  try {
+    if (medicine.favorite) {
+      // 取消收藏
+      if (!medicine.collectionId) {
+        ElMessage.warning('收藏ID不存在')
+        return
+      }
+      await collectionAPI.remove(medicine.collectionId)
+      medicine.favorite = false
+      medicine.collectionId = null
+      ElMessage.success('已取消收藏')
+    } else {
+      // 添加收藏
+      const res = await collectionAPI.add({
+        content_type: 'medicine',
+        content_id: medicine.id
+      })
+      medicine.collectionId = res.collection_id || res.id
+      medicine.favorite = true
+      ElMessage.success('收藏成功')
+    }
+  } catch (error) {
+    if (error.response?.status === 409) {
+      ElMessage.warning('您已经收藏过该药材')
+      // 如果后端在错误响应中返回了收藏ID，可以同步状态
+      if (error.response.data?.collection_id) {
+        medicine.collectionId = error.response.data.collection_id
+      }
+      medicine.favorite = true
+    } else {
+      console.error('收藏操作失败', error)
+      ElMessage.error('操作失败')
+    }
   }
+}
+
+// ---------- 查看详情 ----------
+const viewMedicineDetail = async (medicine) => {
+  if (!medicine || !medicine.id) return
   try {
     const res = await medicineAPI.getDetail(medicine.id)
     if (res && res.code === 200) {
@@ -502,11 +622,12 @@ const viewMedicineDetail = async (medicine) => {
     detailVisible.value = true
     addToRecent(medicine)
   } catch (error) {
-    console.error('获取药材详情失败:', error)
+    console.error('获取详情失败', error)
     ElMessage.error('获取详情失败')
   }
 }
 
+// ---------- 最近查阅 ----------
 const addToRecent = (medicine) => {
   const idx = recentItems.value.findIndex(item => item.id === medicine.id)
   if (idx > -1) recentItems.value.splice(idx, 1)
@@ -518,49 +639,12 @@ const addToRecent = (medicine) => {
   if (recentItems.value.length > 5) recentItems.value = recentItems.value.slice(0, 5)
 }
 
-const addToPrescription = (medicine) => {
-  ElMessage.success(`已将 ${medicine.name} 加入处方`)
-  detailVisible.value = false
+const viewItem = (item) => {
+  const medicine = medicines.value.find(m => m.id === item.id)
+  if (medicine) viewMedicineDetail(medicine)
 }
 
-const toggleFavorite = async (medicine) => {
-  try {
-    if (medicine.favorite) {
-      // 取消收藏
-      if (!medicine.collectionId) {
-        ElMessage.warning('收藏ID不存在，无法取消')
-        return
-      }
-      await collectionAPI.remove(medicine.collectionId)
-      medicine.favorite = false
-      delete medicine.collectionId  // 可选，清除ID
-      ElMessage.success('已取消收藏')
-    } else {
-      // 添加收藏
-      const res = await collectionAPI.add({
-        content_type: 'medicine',
-        content_id: medicine.id
-      })
-      // 假设后端返回 { collection_id: 'xxx' } 或 { id: 'xxx' }
-      medicine.collectionId = res.collection_id || res.id
-      medicine.favorite = true
-      ElMessage.success('收藏成功')
-    }
-  } catch (error) {
-    if (error.response?.status === 409) {
-      // 已收藏过的处理
-      ElMessage.warning('您已经收藏过该药材')
-      // 尝试从错误响应中获取收藏ID（如果后端返回）
-      if (error.response.data?.collection_id) {
-        medicine.collectionId = error.response.data.collection_id
-      }
-      medicine.favorite = true  // 确保按钮状态正确
-    } else {
-      console.error('收藏操作失败:', error)
-      ElMessage.error('操作失败，请稍后重试')
-    }
-  }
-}
+// ---------- 查看收藏 ----------
 const showFavorites = async () => {
   try {
     const collections = await collectionAPI.getList()
@@ -571,20 +655,24 @@ const showFavorites = async () => {
       return
     }
 
-    // 并发获取每个收藏药材的详情
     const details = await Promise.all(
-        collections.map(async (col) => {
+        collections.map(async col => {
           try {
             const detail = await medicineAPI.getDetail(col.content_id)
-            // 将收藏ID和收藏状态附加到药材对象上
             return {
-              ...detail,
-              id: detail.medicine_id || detail.id, // 确保有 id 字段
+              id: detail.medicine_id || detail.id,
+              name: detail.name,
+              latinName: detail.latin_name || '',
+              property: detail.nature || '',
+              efficacy: detail.efficacy || '',
+              meridian: detail.meridian || '',
+              toxicity: detail.toxicity || '无毒',
+              category: detail.category || '',
               collectionId: col.collection_id,
               favorite: true
             }
           } catch (e) {
-            console.error(`获取药材详情失败 content_id=${col.content_id}:`, e)
+            console.error(`获取收藏药材详情失败 ${col.content_id}`, e)
             return null
           }
         })
@@ -595,7 +683,7 @@ const showFavorites = async () => {
     activeCategory.value = 'favorites'
     ElMessage.success('显示收藏列表')
   } catch (error) {
-    console.error('获取收藏列表失败:', error)
+    console.error('获取收藏列表失败', error)
     ElMessage.error('获取收藏列表失败')
   }
 }
@@ -604,14 +692,11 @@ const showLearningHistory = () => {
   ElMessage.info('学习记录功能开发中')
 }
 
-const viewItem = (item) => {
-  const medicine = medicines.value.find(m => m.id === item.id)
-  if (medicine) viewMedicineDetail(medicine)
-}
-
-onMounted(() => {
-  loadCategories()
-  loadMedicines()
+// ---------- 初始化 ----------
+onMounted(async () => {
+  await loadUserCollections() // 先加载收藏
+  await loadCategories()
+  await loadMedicines()
 })
 </script>
 
